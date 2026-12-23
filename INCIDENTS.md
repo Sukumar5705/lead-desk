@@ -280,3 +280,117 @@ Actual production response time was not measured.
 - server/app.js
 - test/lead-list.test.js
 - INCIDENTS.md
+
+
+## Incident 04: Unauthorized Cross-Team Lead Access
+
+### Reported Issue
+
+A sales manager was able to view leads
+belonging to the Accounts team.
+
+### Investigation
+
+Reviewed the intended authorization rules
+in server/lib/access.js and traced the lead
+listing, lead detail and note creation
+endpoints in server/app.js.
+
+Created test users representing administrators,
+Sales and Accounts managers, and Sales and
+Accounts members.
+
+Created assigned and unassigned leads across
+both teams and tested each user's permitted
+and prohibited operations.
+
+The Sales manager received all six leads
+instead of only the three Sales leads.
+
+Direct API requests also allowed the manager
+to retrieve another team's lead details and
+create notes on unauthorized leads.
+
+### Root Cause
+
+The leadScope() function treated administrators
+and managers identically, returning an
+unrestricted SQL condition for both roles.
+
+Additionally, the lead detail and note creation
+endpoints retrieved leads using only their IDs,
+without applying the requesting user's
+authorization scope.
+
+This resulted in inconsistent authorization
+enforcement across the API.
+
+### Fix Implemented
+
+Updated leadScope() to enforce separate access
+rules for administrators, managers and members.
+
+Managers are restricted to leads belonging to
+their own team.
+
+Members retain access to unassigned leads and
+leads assigned to themselves within their team.
+
+Unknown roles are denied access by default.
+
+Applied the same authorization scope to lead
+detail retrieval and note creation using
+parameterized SQL queries.
+
+Inaccessible and nonexistent leads return
+the same HTTP 404 response.
+
+Preserved the optimized lead listing query
+implemented in Incident 03.
+
+### Regression Tests
+
+File: test/access.test.js
+
+Added tests covering:
+
+- Administrator access across all teams.
+- Manager access restricted to their own team.
+- Member-level team and ownership restrictions.
+- Direct lead-detail authorization.
+- Authorized and unauthorized note creation.
+- Verification that unauthorized requests
+  do not create database records.
+- Anonymous requests and nonexistent leads.
+
+### Verification
+
+Before fix:
+- All three new regression tests failed.
+- Sales manager received six leads instead
+  of three.
+- Unauthorized lead retrieval returned 200.
+- Unauthorized note creation returned 201.
+
+After fix:
+- All three authorization tests passed.
+- All four original tests passed.
+- Unauthorized lead access returned 404.
+- Unauthorized note requests created no records.
+
+### Scope and Limitations
+
+The existing demonstration identity mechanism
+based on the x-user-id header was preserved.
+
+This fix enforces lead-level authorization
+within that identity model. Production-grade
+authentication and protection of internal
+scheduler endpoints are separate concerns.
+
+### Files Changed
+
+- server/lib/access.js
+- server/app.js
+- test/access.test.js
+- INCIDENTS.md
