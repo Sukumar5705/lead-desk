@@ -1,0 +1,181 @@
+# Lead Desk — Incident Investigation Report
+
+## Incident 01: Missing Leads in the Daily Summary
+
+### Reported Issue
+
+Leads received late at night were reported missing
+from the following morning's daily summary.
+
+### Investigation
+
+Reviewed the production configuration in README.md,
+the lead timestamp format in 001_init.sql and
+the reporting-window calculation in
+server/lib/digest.js.
+
+The application stores lead creation timestamps
+in UTC, while the daily summary is expected to
+cover the previous calendar day in IST.
+
+Tested the digest API using a fixed clock and
+lead timestamps at the beginning and end of the
+reporting day under UTC and Asia/Kolkata
+runtime timezones.
+
+### Root Cause
+
+The start of the reporting window was constructed
+without an explicit timezone offset, causing
+JavaScript to interpret it using the server's
+local timezone.
+
+The end of the reporting window explicitly used
+the IST offset (+05:30).
+
+This inconsistency resulted in an incorrect
+reporting window when the server ran in UTC.
+
+The reproduced failure specifically excluded
+leads received during the early hours of the
+previous IST day. Late-night leads were included
+in the tested scenario.
+
+### Fix Implemented
+
+Updated the start timestamp in digestWindow()
+to explicitly use the +05:30 timezone offset.
+
+Both reporting boundaries now represent the
+intended IST calendar day, independently of
+the server's local timezone.
+
+The existing database schema, digest query,
+email generation and API response were preserved.
+
+### Regression Tests
+
+File: test/digest.test.js
+
+Added tests covering:
+- UTC and Asia/Kolkata runtime timezones.
+- Beginning and end of the previous IST day.
+- Late-night lead inclusion.
+- Exclusion of leads outside the reporting window.
+- Correct digest email subject and lead count.
+
+### Verification
+
+Before fix:
+- UTC regression test failed.
+- Expected 4 leads; received 3.
+- Asia/Kolkata regression test passed.
+
+After fix:
+- Both digest regression tests passed.
+- All four existing tests passed.
+- Total: 6 passed, 0 failed.
+
+### Files Changed
+
+- server/lib/digest.js
+- test/digest.test.js
+- INCIDENTS.md
+
+## Incident 02: Leads Today Counter Resets to Zero
+
+### Reported Issue
+
+The Leads Today counter intermittently displayed
+zero in production despite leads being present
+in the database.
+
+### Investigation
+
+Reviewed the production deployment configuration
+in README.md and traced the /api/stats endpoint
+and lead creation logic in server/app.js.
+
+The production environment runs multiple AWS
+Lambda instances that share a hosted SQLite
+database but maintain independent application
+memory.
+
+Reproduced the issue by starting two API
+instances connected to the same database,
+creating a lead through the first instance,
+and requesting dashboard statistics from both.
+
+Also tested existing database records and
+midnight boundaries using a controlled clock.
+
+### Root Cause
+
+The dashboard counter was stored in an
+in-memory variable initialized to zero within
+createApp().
+
+Each API instance maintained a separate counter,
+causing inconsistent results when requests
+were routed between instances or when a new
+instance was initialized.
+
+Additionally, the date rollover logic executed
+only when a new enquiry was submitted, rather
+than when the current dashboard count was
+requested.
+
+### Fix Implemented
+
+Removed the in-memory counter and its associated
+increment and reset logic.
+
+Updated GET /api/stats to calculate today's lead
+count directly from the shared SQLite database
+using a parameterized COUNT query.
+
+The reporting window uses the current IST
+calendar day with an inclusive start and an
+exclusive end.
+
+The existing API response format was preserved,
+so no frontend changes were necessary.
+
+### Regression Tests
+
+File: test/stats.test.js
+
+Added regression tests covering:
+
+- Consistent lead counts across multiple API
+  instances sharing the same database.
+- Existing persisted leads after a new instance
+  is initialized.
+- IST midnight boundaries on a UTC runtime.
+- Automatic date rollover without a new enquiry.
+- Correct zero count for days without leads.
+
+Updated test/helpers.js to support an optional
+database path while preserving its existing
+in-memory database behavior.
+
+### Verification
+
+Before fix:
+- Cross-instance test failed:
+  expected 1, received 0.
+- Date-boundary test failed:
+  expected 3, received 0.
+
+After fix:
+- Both new regression tests passed.
+- All four original tests passed.
+- The counter correctly returned 3, 1 and 0
+  across consecutive IST calendar days.
+
+### Files Changed
+
+- server/app.js
+- test/helpers.js
+- test/stats.test.js
+- INCIDENTS.md
