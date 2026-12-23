@@ -501,3 +501,147 @@ After fix:
 - server/seed.js
 - test/notes-migration.test.js
 - INCIDENTS.md
+
+## Incident 06: Duplicate Leads and Thank-You Messages
+
+### Reported Issue
+
+Repeated enquiry form submissions occasionally
+created duplicate lead records and sent
+multiple thank-you messages to the same customer.
+
+### Investigation
+
+Reviewed the production notes in README.md,
+the enquiry form component, lead creation
+endpoint and database schema.
+
+Identified that the frontend already generated
+a submission_id and retained it until a
+successful submission.
+
+However, the backend stored the identifier
+without checking whether it had already
+been processed.
+
+Reproduced the issue using concurrent requests
+with the same submission ID against two API
+instances sharing a SQLite database.
+
+The original implementation created two
+lead records and two thank-you messages.
+
+Also reproduced the creation of additional
+duplicate records when an existing historical
+submission ID was replayed.
+
+### Root Cause
+
+The lead creation endpoint was not idempotent.
+
+The database did not enforce submission ID
+uniqueness through a persistent registry.
+
+Each request independently sent an email
+before inserting its lead record.
+
+Additionally, the frontend did not prevent
+repeated form submissions while an existing
+request was in progress.
+
+### Fix Implemented
+
+Created migration 005_lead_submissions.sql
+to introduce a persistent submission registry
+with a unique primary key for submission IDs.
+
+Existing submission identifiers were registered
+using their earliest associated lead ID.
+
+Historical duplicate records were preserved
+to avoid deleting associated notes or other
+valuable data.
+
+Updated the lead creation endpoint to perform
+submission lookup, lead insertion and submission
+registration inside a SQLite write transaction.
+
+Repeated submission IDs return the original
+lead ID with HTTP 200 without creating another
+lead or sending another thank-you message.
+
+New submissions return HTTP 201.
+
+The thank-you email is triggered only by the
+request that successfully creates a new lead.
+
+Configured a SQLite busy timeout to tolerate
+brief database write-lock contention.
+
+Updated the enquiry form to prevent repeated
+submissions using a synchronous in-flight
+reference and disabled button state.
+
+### Regression Tests
+
+File: test/submissions.test.js
+
+Added tests covering:
+
+- Concurrent requests with identical
+  submission IDs across API instances.
+- Sequential retries of completed submissions.
+- Prevention of duplicate lead records.
+- Prevention of duplicate thank-you messages.
+- Independent enquiries with different IDs.
+- Backward compatibility for requests without
+  submission IDs.
+- Migration of existing duplicate submission IDs.
+- Preservation of historical leads and notes.
+
+### Verification
+
+Before fix:
+- Concurrent submission test failed because
+  two leads were created instead of one.
+- Historical duplicate migration test failed
+  because a replay created a third lead.
+- Independent submission test passed.
+
+After fix:
+- All three new regression tests passed.
+- All four original tests passed.
+- Concurrent and sequential retries produced
+  one lead and one thank-you message.
+- Historical duplicate records and notes
+  were preserved.
+- Frontend production build succeeded.
+
+### Scope and Limitations
+
+Duplicate prevention applies to requests using
+the same submission ID.
+
+Legacy requests without an identifier remain
+supported but cannot be reliably deduplicated.
+
+Historical duplicate records are retained
+for controlled review rather than automatically
+deleted or merged.
+
+The implementation prevents repeated email
+attempts for an already registered submission.
+
+Guaranteed email delivery following a process
+crash or mail-provider failure would require
+a durable delivery queue or transactional
+outbox with appropriate retry handling.
+
+### Files Changed
+
+- server/migrations/005_lead_submissions.sql
+- server/app.js
+- server/db.js
+- web/src/EnquiryForm.jsx
+- test/submissions.test.js
+- INCIDENTS.md

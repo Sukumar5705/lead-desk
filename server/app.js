@@ -32,25 +32,117 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   });
 
   // Public enquiry form.
+  // Public enquiry form.
   app.post('/api/leads', async (req, res) => {
-    const { name, email, phone, message, team, submission_id } = req.body ?? {};
-    if (!name?.trim() || !email?.includes('@') || !message?.trim()) {
-      return res.status(400).json({ error: 'Name, a valid email and a message are required' });
-    }
-    const leadTeam = TEAMS.includes(team) ? team : 'sales';
+    const {
+      name,
+      email,
+      phone,
+      message,
+      team,
+      submission_id,
+    } = req.body ?? {};
 
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      typeof email !== 'string' ||
+      !email.includes('@') ||
+      typeof message !== 'string' ||
+      !message.trim()
+    ) {
+      return res.status(400).json({
+        error: 'Name, a valid email and a message are required',
+      });
+    }
+
+    // Preserve compatibility with clients that omit the ID.
+    if (
+      submission_id != null &&
+      (
+        typeof submission_id !== 'string' ||
+        !submission_id.trim()
+      )
+    ) {
+      return res.status(400).json({
+        error: 'Invalid submission ID',
+      });
+    }
+
+    const leadTeam = TEAMS.includes(team)
+      ? team
+      : 'sales';
+
+    const key = submission_id ?? null;
+
+    let id;
+    let created = false;
+
+    // Serialize the submission lookup and insert
+    // using a SQLite write transaction.
+    db.exec('BEGIN IMMEDIATE');
+
+    try {
+      const existing = key === null
+        ? null
+        : db.prepare(
+          `SELECT lead_id
+           FROM lead_submissions
+           WHERE submission_id = ?`
+        ).get(key);
+
+      if (existing) {
+        // The submission has already been processed.
+        id = Number(existing.lead_id);
+      } else {
+        // Persist the new lead.
+        const result = db.prepare(
+          `INSERT INTO leads
+         (name, email, phone, message, team, submission_id)
+         VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(
+          name.trim(),
+          email.trim(),
+          phone ?? null,
+          message.trim(),
+          leadTeam,
+          key
+        );
+
+        id = Number(result.lastInsertRowid);
+
+        // Register the submission in the same transaction.
+        if (key !== null) {
+          db.prepare(
+            `INSERT INTO lead_submissions
+           (submission_id, lead_id)
+           VALUES (?, ?)`
+          ).run(key, id);
+        }
+
+        created = true;
+      }
+
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
+    // Repeated submissions return the original lead.
+    if (!created) {
+      return res.status(200).json({ id });
+    }
+
+    // Only the request that created the lead
+    // sends the thank-you message.
     await mailer.send({
       to: email,
       subject: 'Thanks for your enquiry',
       body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
     });
 
-    const result = db
-      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null);
-
-
-    res.status(201).json({ id: Number(result.lastInsertRowid) });
+    res.status(201).json({ id });
   });
 
   app.get('/api/stats', (req, res) => {

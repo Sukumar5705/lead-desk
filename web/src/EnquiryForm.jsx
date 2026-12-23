@@ -1,5 +1,7 @@
-import { useState } from 'react';
 import { api } from './api.js';
+import { useRef, useState } from 'react';
+const [sending, setSending] = useState(false);
+const inFlight = useRef(false);
 
 const empty = { name: '', email: '', phone: '', message: '', team: 'sales' };
 
@@ -12,14 +14,35 @@ export default function EnquiryForm() {
 
   async function submit(e) {
     e.preventDefault();
+
+    // Prevent repeated submissions before React rerenders.
+    if (inFlight.current) {
+      return;
+    }
+
+    inFlight.current = true;
+    setSending(true);
     setStatus('Sending...');
+
     try {
-      await api('/leads', { method: 'POST', body: { ...form, submission_id: submissionId } });
+      await api('/leads', {
+        method: 'POST',
+        body: {
+          ...form,
+          submission_id: submissionId,
+        },
+      });
+
       setStatus('Thanks! We will be in touch.');
       setForm(empty);
+
+      // Generate a new ID only after successful submission.
       setSubmissionId(crypto.randomUUID());
     } catch (err) {
       setStatus(err.message);
+    } finally {
+      inFlight.current = false;
+      setSending(false);
     }
   }
 
@@ -36,8 +59,9 @@ export default function EnquiryForm() {
           <option value="accounts">Billing question</option>
         </select>
         <textarea placeholder="How can we help?" value={form.message} onChange={update('message')} />
-        <button type="submit">Send</button>
-      </form>
+        <button type="submit" disabled={sending}>
+          {sending ? 'Sending...' : 'Send'}
+        </button>      </form>
       {status && <p>{status}</p>}
     </section>
   );
