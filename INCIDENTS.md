@@ -179,3 +179,104 @@ After fix:
 - test/helpers.js
 - test/stats.test.js
 - INCIDENTS.md
+
+
+## Incident 03: Slow Lead Listing
+
+### Reported Issue
+
+The leads list took several seconds to load
+after the database accumulated a few hundred
+lead records.
+
+### Investigation
+
+Reviewed the production database configuration
+in README.md and traced the GET /api/leads
+endpoint in server/app.js.
+
+Identified that the endpoint retrieved the lead
+records and then executed additional database
+queries inside a loop to obtain owner names
+and note counts.
+
+Created a dataset containing 400 assigned leads
+with varying note counts and measured the number
+of SQL statements prepared during the listing
+request.
+
+The original implementation prepared 802 SQL
+statements for a single API request.
+
+### Root Cause
+
+The endpoint contained an N+1 query pattern.
+
+After retrieving the lead list, it executed
+separate queries for the owner and note count
+of each individual lead.
+
+This caused the number of database requests to
+increase linearly with the number of leads.
+
+The hosted production database introduced
+additional network latency for each query,
+amplifying the performance problem.
+
+### Fix Implemented
+
+Replaced the per-lead database queries with
+a single SQL listing query using LEFT JOIN,
+GROUP BY, COUNT and COALESCE.
+
+The optimized query retrieves lead details,
+owner names and aggregated note counts together.
+
+LEFT JOIN preserves unassigned leads, and
+COALESCE returns zero for leads without notes.
+
+Preserved the existing authorization scope,
+response structure and descending creation-date
+ordering.
+
+No frontend changes or database migrations
+were required.
+
+### Regression Tests
+
+File: test/lead-list.test.js
+
+Added tests covering:
+
+- SQL statement count when listing 400 leads.
+- Complete lead-list response.
+- Correct owner names and note counts.
+- Preservation of descending date ordering.
+- Unassigned leads and zero note counts.
+- Existing member-level access restrictions.
+
+SQL statement count was used instead of elapsed
+time to provide deterministic regression testing.
+
+### Verification
+
+Before fix:
+- Performance regression test failed.
+- Expected at most 2 SQL statements.
+- Actual SQL statements: 802.
+- Functionality preservation test passed.
+
+After fix:
+- Both regression tests passed.
+- The listing request required only two SQL
+  statements, including user identification.
+- All four original tests passed.
+- Database statement count reduced by 99.75%.
+
+Actual production response time was not measured.
+
+### Files Changed
+
+- server/app.js
+- test/lead-list.test.js
+- INCIDENTS.md
