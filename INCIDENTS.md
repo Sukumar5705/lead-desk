@@ -394,3 +394,110 @@ scheduler endpoints are separate concerns.
 - server/app.js
 - test/access.test.js
 - INCIDENTS.md
+
+## Incident 05: Missing Lead Notes After Database Migration
+
+### Reported Issue
+
+Existing lead notes appeared empty after the
+latest database migration.
+
+### Investigation
+
+Reviewed the database schema, migration
+history, seed script and lead-detail API.
+
+Identified that migration 003 introduced a
+new content column while retaining the
+original body column.
+
+Reproduced the migration against a database
+containing existing notes and inspected
+both columns after migration.
+
+The original note text remained available
+in body, but content was NULL.
+
+Also executed the existing seed script
+against a fresh database and identified
+399 notes with missing content.
+
+### Root Cause
+
+Migration 003 used an incorrect backfill
+condition:
+
+UPDATE notes SET content = body
+WHERE content IS NOT NULL;
+
+Newly added nullable columns initially
+contained NULL for existing records.
+
+Consequently, the condition excluded the
+records that required content restoration.
+
+Additionally, the seed script continued
+inserting note text into body without
+populating content.
+
+The lead-detail API reads content as the
+displayed note text, causing affected notes
+to appear empty.
+
+### Fix Implemented
+
+Created migration 004_backfill_notes_content.sql
+to copy legacy body values into content
+only where content is NULL.
+
+Existing populated content and intentionally
+empty values were preserved.
+
+The previously applied migrations were not
+modified, as the migration runner records
+completed migrations and does not rerun them.
+
+Updated server/seed.js to populate both body
+and content when creating sample notes.
+
+No frontend changes or API response changes
+were required.
+
+### Regression Tests
+
+File: test/notes-migration.test.js
+
+Added tests covering:
+
+- Migration of notes created under the
+  original database schema.
+- Recovery of missing note content.
+- Preservation of existing formatted content.
+- Preservation of intentionally empty content.
+- Preservation of original body values.
+- Migration execution tracking.
+- Retrieval of restored notes through the API.
+- Correct note content in freshly seeded databases.
+
+### Verification
+
+Before fix:
+- Migration restoration test failed because
+  legacy note content remained NULL.
+- Seed validation failed with 399 notes
+  containing missing content.
+
+After fix:
+- Both new regression tests passed.
+- All four original tests passed.
+- Legacy note content was restored.
+- Existing valid note content remained unchanged.
+- Fresh seed data contained no missing or
+  mismatched note content.
+
+### Files Changed
+
+- server/migrations/004_backfill_notes_content.sql
+- server/seed.js
+- test/notes-migration.test.js
+- INCIDENTS.md
