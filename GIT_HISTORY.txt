@@ -1,0 +1,12 @@
+﻿5f0bd3d75225d28dbc6fd7412c431ce34c3d5b63 | 2026-12-19T12:59:48+05:30 | Lead Desk 1.4.0
+eb8b0ba105f3d37ca2adafb9b516fce5e1c270a0 | 2026-12-23T08:13:54Z | fix: make daily digest boundaries timezone independent
+c9e563110a8b7117a40ef58112bce92b167d1b2a | 2026-12-24T00:32:39+05:30 | fix: calculate daily lead count from shared database
+9e582ecea9dc3330afea9d8096fe75dd7e4f6f2c | 2026-12-24T00:33:17+05:30 | fix: calculate daily lead count from shared database
+b999d7a48250b461e7dc4be701f80861c03cd34c | 2026-12-24T00:33:44+05:30 | fix: calculate daily lead count from shared database
+57a71c466048615a672bb67b61138a5b578faec4 | 2026-12-24T02:11:12+05:30 | perf: eliminate N+1 queries from lead listing
+ae76a6de2e30d38bb6e027a26f99b660d0f9b2a6 | 2026-12-24T02:23:46+05:30 | test: reproduce cross-team lead authorization failures
+efd88ffa96b9612ec28368f5362a3d4752f86bc8 | 2026-12-24T02:24:11+05:30 | fix: enforce role and team authorization across lead routes
+268122091c4fd5e33b5010869e8921fa0d5193a9 | 2026-12-24T02:32:44+05:30 | test: reproduce missing note content after migration
+a5037a325b4298703786be79520491dd95e537fa | 2026-12-24T02:33:57+05:30 | fix: restore legacy note content and correct seed inserts
+9eb631ef70cd9ec6c84b76723c0f29ba4d256d03 | 2026-12-24T02:47:42+05:30 | test: reproduce duplicate and concurrent lead submissions
+a7f43700dd5bd76b8b6d098c095401cc76597ff1 | 2026-12-24T02:49:08+05:30 | fix: prevent duplicate enquiry submissions and thank-you emails

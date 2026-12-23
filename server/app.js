@@ -216,14 +216,38 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
 
   app.post('/api/leads/:id/notes', requireUser, (req, res) => {
     const text = req.body?.text?.trim();
-    if (!text) return res.status(400).json({ error: 'Note text is required' });
-    const lead = db.prepare('SELECT id FROM leads WHERE id = ?').get(Number(req.params.id));
-    if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
-    const result = db
-      .prepare('INSERT INTO notes (lead_id, author_id, body, content) VALUES (?, ?, ?, ?)')
-      .run(lead.id, req.user.id, text, text);
-    res.status(201).json({ id: Number(result.lastInsertRowid) });
+    if (!text) {
+      return res.status(400).json({
+        error: 'Note text is required',
+      });
+    }
+
+    // Apply the requesting user's authorization scope.
+    const scope = leadScope(req.user);
+
+    const lead = db.prepare(
+      `SELECT leads.id
+     FROM leads
+     WHERE leads.id = ? AND (${scope.where})`
+    ).get(Number(req.params.id), ...scope.params);
+
+    // Prevent access to unauthorized or nonexistent leads.
+    if (!lead) {
+      return res.status(404).json({
+        error: 'Lead not found',
+      });
+    }
+
+    const result = db.prepare(
+      `INSERT INTO notes
+     (lead_id, author_id, body, content)
+     VALUES (?, ?, ?, ?)`
+    ).run(lead.id, req.user.id, text, text);
+
+    res.status(201).json({
+      id: Number(result.lastInsertRowid),
+    });
   });
 
   // Called by the scheduler every morning at 9:00 AM IST.
